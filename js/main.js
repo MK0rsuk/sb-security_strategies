@@ -18,6 +18,65 @@ document.addEventListener("DOMContentLoaded", () => {
   updateHeaderState();
   window.addEventListener("scroll", updateHeaderState, { passive: true });
 
+  // Согласие на использование файлов cookie
+  const COOKIE_STORAGE_KEY = "sb_cookie_consent_v1";
+  const COOKIE_NAME = "sb_cookie_consent";
+  const cookieBanner = document.getElementById("cookieBanner");
+  const cookieAcceptBtn = document.getElementById("cookieAcceptBtn");
+  const cookieEssentialBtn = document.getElementById("cookieEssentialBtn");
+
+  const readCookieConsent = () => {
+    try {
+      const savedLocal = window.localStorage.getItem(COOKIE_STORAGE_KEY);
+      if (savedLocal === "all" || savedLocal === "essential") {
+        return savedLocal;
+      }
+    } catch (_) {
+      // Игнорируем недоступность localStorage в приватном режиме
+    }
+
+    const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${COOKIE_NAME}=([^;]*)`));
+    if (match && (match[1] === "all" || match[1] === "essential")) {
+      return match[1];
+    }
+    return null;
+  };
+
+  const saveCookieConsent = (mode) => {
+    try {
+      window.localStorage.setItem(COOKIE_STORAGE_KEY, mode);
+    } catch (_) {
+      // Игнорируем ошибки записи в localStorage
+    }
+
+    const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${COOKIE_NAME}=${mode}; max-age=${60 * 60 * 24 * 180}; path=/; SameSite=Lax${secureAttr}`;
+
+    if (cookieBanner) {
+      cookieBanner.classList.remove("is-visible");
+      cookieBanner.setAttribute("aria-hidden", "true");
+    }
+  };
+
+  if (cookieBanner) {
+    if (!readCookieConsent()) {
+      setTimeout(() => {
+        cookieBanner.classList.add("is-visible");
+        cookieBanner.setAttribute("aria-hidden", "false");
+      }, 450);
+    } else {
+      cookieBanner.setAttribute("aria-hidden", "true");
+    }
+  }
+
+  if (cookieAcceptBtn) {
+    cookieAcceptBtn.addEventListener("click", () => saveCookieConsent("all"));
+  }
+
+  if (cookieEssentialBtn) {
+    cookieEssentialBtn.addEventListener("click", () => saveCookieConsent("essential"));
+  }
+
   // Полноэкранное меню
   const burgerBtn = document.getElementById("burgerBtn");
   const mobileMenu = document.getElementById("mobileMenu");
@@ -71,6 +130,11 @@ document.addEventListener("DOMContentLoaded", () => {
   megaTriggers.forEach((trigger) => {
     trigger.addEventListener("mouseenter", () => {
       if (trigger.dataset.megaTarget) {
+        activateMegaTab(trigger.dataset.megaTarget);
+      }
+    });
+    trigger.addEventListener("click", () => {
+      if (trigger.dataset.megaTarget && window.innerWidth <= 992) {
         activateMegaTab(trigger.dataset.megaTarget);
       }
     });
@@ -141,7 +205,7 @@ document.addEventListener("DOMContentLoaded", () => {
     document.body.classList.add("modal-open");
 
     const nameInput = document.getElementById("clientName");
-    if (nameInput) {
+    if (nameInput && window.innerWidth > 640) {
       setTimeout(() => nameInput.focus(), 60);
     }
   };
@@ -358,6 +422,21 @@ document.addEventListener("DOMContentLoaded", () => {
   const chatMessages = document.getElementById("chatMessages");
   const chatForm = document.getElementById("chatForm");
   const chatInput = document.getElementById("chatInput");
+  let savedScrollY = 0;
+
+  const syncMobileChatViewport = () => {
+    if (!chatWindow || !chatWindow.classList.contains("is-open")) return;
+    if (window.innerWidth <= 640) {
+      const vv = window.visualViewport;
+      const height = vv ? Math.round(vv.height) : window.innerHeight;
+      chatWindow.style.setProperty("--chat-viewport-height", `${height}px`);
+      if (chatMessages) {
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+      }
+    } else {
+      chatWindow.style.removeProperty("--chat-viewport-height");
+    }
+  };
 
   const toggleChat = (forceOpen) => {
     if (!chatWindow || !chatLauncher) return;
@@ -370,12 +449,44 @@ document.addEventListener("DOMContentLoaded", () => {
     chatWindow.setAttribute("aria-hidden", String(!shouldOpen));
     chatLauncher.setAttribute("aria-expanded", String(shouldOpen));
 
+    if (window.innerWidth <= 640) {
+      if (shouldOpen) {
+        savedScrollY = window.scrollY || window.pageYOffset || 0;
+        document.body.classList.add("chat-open");
+        syncMobileChatViewport();
+      } else {
+        document.body.classList.remove("chat-open");
+        chatWindow.style.removeProperty("--chat-viewport-height");
+        window.scrollTo(0, savedScrollY);
+      }
+    }
+
     if (shouldOpen) {
       if (chatPrompt) chatPrompt.classList.add("is-hidden");
       if (chatBadge) chatBadge.classList.add("is-hidden");
-      if (chatInput) chatInput.focus();
+      if (chatMessages) {
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+      }
+      if (chatInput && window.innerWidth > 640) {
+        chatInput.focus();
+      }
     }
   };
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", syncMobileChatViewport);
+    window.visualViewport.addEventListener("scroll", syncMobileChatViewport);
+  }
+  window.addEventListener("resize", () => {
+    if (window.innerWidth > 640) {
+      document.body.classList.remove("chat-open");
+      if (chatWindow) {
+        chatWindow.style.removeProperty("--chat-viewport-height");
+      }
+    } else {
+      syncMobileChatViewport();
+    }
+  });
 
   if (chatLauncher) {
     chatLauncher.addEventListener("click", () => toggleChat());
